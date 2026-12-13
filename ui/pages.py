@@ -1,11 +1,12 @@
 import os
 import threading
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QAbstractItemView)
+from PySide6.QtGui import QDesktopServices
 
 from core import generator, project_manager as pm, updater
 from core.errors import StudioError
@@ -441,8 +442,10 @@ class SettingsPage(Page):
         self.theme.setCurrentIndex(self.theme.findData(s.theme))
         for label, w in ((c.t("language"), self.lang), (c.t("theme"), self.theme)):
             row = QHBoxLayout(); row.addWidget(QLabel(label)); row.addWidget(w, 1); p.box.addLayout(row)
-        save = QPushButton(c.t("save_settings")); save.setObjectName("primary"); save.clicked.connect(self.save)
-        p.box.addWidget(save)
+        self.save_button = QPushButton(c.t("save_settings"))
+        self.save_button.setObjectName("primary")
+        self.save_button.clicked.connect(self.save)
+        p.box.addWidget(self.save_button)
         self.root.addStretch()
         self.update_checks()
         for e in self.edits.values():
@@ -470,10 +473,32 @@ class SettingsPage(Page):
                 lab.setStyleSheet("color:#10b981" if ok[f] else "color:#dc2626")
 
     def save(self):
-        if self.ctx.save_settings(self.collect()):   # language/theme changed -> rebuild the window
+        try:
+            changed = self.ctx.save_settings(self.collect())
+        except OSError as e:
+            show_error(self, e, self.ctx.t("error"))
+            return
+        if changed:
             self.ctx.window.rebuild()
+            self.ctx.window.pages[6].show_saved_feedback()
         else:
             self.ctx.window.projects_changed()
+            self.show_saved_feedback()
+
+    def show_saved_feedback(self):
+        self.save_button.setText("✔ " + self.ctx.t("saved"))
+        self.save_button.setObjectName("success")
+        self.save_button.setEnabled(False)
+        self.save_button.style().unpolish(self.save_button)
+        self.save_button.style().polish(self.save_button)
+        QTimer.singleShot(1500, self._reset_save_button)
+
+    def _reset_save_button(self):
+        self.save_button.setText(self.ctx.t("save_settings"))
+        self.save_button.setObjectName("primary")
+        self.save_button.setEnabled(True)
+        self.save_button.style().unpolish(self.save_button)
+        self.save_button.style().polish(self.save_button)
 
 
 # ------------------------------------------------------------------ updates
@@ -597,4 +622,30 @@ class AboutPage(Page):
         super().__init__(ctx)
         page_header(self.root, ctx.t("about"), ctx.t("about_text"))
         p = Panel(); p.box.addWidget(QLabel("Flutter Code Generator Studio"))
-        p.box.addWidget(QLabel(f"v{updater.APP_VERSION}")); self.root.addWidget(p); self.root.addStretch()
+        p.box.addWidget(QLabel(f"v{updater.APP_VERSION}"))
+        actions = QHBoxLayout()
+        developer = QPushButton(ctx.t("developer"))
+        developer.clicked.connect(self.show_developer_info)
+        whatsapp = QPushButton(ctx.t("whatsapp"))
+        whatsapp.clicked.connect(
+            lambda: QDesktopServices.openUrl(QUrl("https://wa.me/249906840981"))
+        )
+        actions.addWidget(developer)
+        actions.addWidget(whatsapp)
+        p.box.addLayout(actions)
+        self.root.addWidget(p)
+        self.root.addStretch()
+
+    def show_developer_info(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle(self.ctx.t("developer"))
+        dialog.setMinimumWidth(520)
+        layout = QVBoxLayout(dialog)
+        info = QLabel(self.ctx.t("developer_info"))
+        info.setWordWrap(True)
+        info.setTextFormat(Qt.RichText)
+        layout.addWidget(info)
+        close = QPushButton(self.ctx.t("close"))
+        close.clicked.connect(dialog.accept)
+        layout.addWidget(close)
+        dialog.exec()

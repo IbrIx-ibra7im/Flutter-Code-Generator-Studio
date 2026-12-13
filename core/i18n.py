@@ -98,6 +98,8 @@ STRINGS = {
   "light": "فاتح",
   "dark": "داكن",
   "save_settings": "حفظ الإعدادات",
+  "developer": "عن المطور",
+  "whatsapp": "تواصل عبر واتساب",
   "updates": "التحديثات",
   "updates_sub": "التحقق من الإصدارات الجديدة على GitHub",
   "current_version": "الإصدار الحالي",
@@ -120,7 +122,8 @@ STRINGS = {
   "last_update_ok": "تم التحديث بنجاح إلى {v}",
   "last_update_failed": "فشل التحديث وتمت استعادة النسخة السابقة",
   "about": "عن البرنامج",
-  "about_text": "مولّد أكواد ومشاريع Flutter لنظام Windows."
+  "about_text": "مولّد أكواد ومشاريع Flutter لنظام Windows.",
+  "developer_info": "<b>معلومات المطور</b><br><b>اسم البرنامج:</b> Flutter Code Generator Studio<br><b>المطور:</b> Ibrahim<br><b>اسم المطور البرمجي:</b> SmartCodeSQL<br><b>نوع البرنامج:</b> أداة مكتبية لتوليد وتنظيم أكواد Flutter.<br><b>لغة البرمجة الأساسية:</b> Python<br><b>واجهة المستخدم:</b> PySide6<br><b>التقنيات المستهدفة:</b> Flutter و Dart<br><br><b>رسالة المطور</b><br>تم تطوير Flutter Code Generator Studio بهدف توفير أداة عملية تساعد مطوري Flutter على تسريع أعمالهم البرمجية وتسهيل إنشاء الأكواد وتنظيم المشاريع.<br><br>نؤمن بأن الأدوات البرمجية الجيدة تمنح المطور وقتاً أكبر للتركيز على الإبداع وبناء أفكار جديدة بدلاً من الانشغال بالمهام المتكررة.<br><br>نسعى باستمرار إلى تطوير البرنامج وإضافة المزيد من الأدوات والميزات التي تلبي احتياجات مجتمع مطوري Flutter.<br><br>شكراً لثقتكم واستخدامكم البرنامج.<br><br><b>مع تحيات المطور Ibrahim<br>SmartCodeSQL</b><br><br>© 2026 جميع الحقوق محفوظة."
  },
  "en": {
   "app_name": "Flutter Code Generator Studio",
@@ -219,6 +222,8 @@ STRINGS = {
   "light": "Light",
   "dark": "Dark",
   "save_settings": "Save settings",
+  "developer": "About the developer",
+  "whatsapp": "Contact on WhatsApp",
   "updates": "Updates",
   "updates_sub": "Check GitHub for new versions",
   "current_version": "Current version",
@@ -241,7 +246,8 @@ STRINGS = {
   "last_update_ok": "Updated successfully to {v}",
   "last_update_failed": "Update failed; the previous version was restored",
   "about": "About",
-  "about_text": "Flutter project and code generator for Windows."
+  "about_text": "Flutter project and code generator for Windows.",
+  "developer_info": "<b>Developer information</b><br><b>Program:</b> Flutter Code Generator Studio<br><b>Developer:</b> Ibrahim<br><b>Developer handle:</b> SmartCodeSQL<br><b>Program type:</b> A desktop tool for generating and organizing Flutter code.<br><b>Primary language:</b> Python<br><b>User interface:</b> PySide6<br><b>Target technologies:</b> Flutter and Dart<br><br><b>Message from the developer</b><br>Flutter Code Generator Studio was developed as a practical tool to help Flutter developers work faster and make code generation and project organization easier.<br><br>We believe good software tools give developers more time to focus on creativity and new ideas instead of repetitive tasks.<br><br>We continue to improve the program and add tools and features for the Flutter developer community.<br><br>Thank you for your trust and for using the program.<br><br><b>Best regards,<br>Ibrahim<br>SmartCodeSQL</b><br><br>© 2026 All rights reserved."
  }
 }
 

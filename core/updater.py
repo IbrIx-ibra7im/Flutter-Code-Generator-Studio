@@ -1,5 +1,6 @@
 """GitHub update flow:
- 1 read update.json  2 compare versions  3 (UI dialog)  4 download with progress
+ 1 read update.json (or fall back to GitHub Releases)  2 compare versions
+ 3 (UI dialog)  4 download with progress
  5 verify SHA-256    6 backup            7 install on restart  8 roll back on failure
 
 update.json (repo root, branch main):
@@ -91,16 +92,72 @@ def fetch_manifest(url, require_https=True, timeout=20):
     try:
         with urllib.request.urlopen(urllib.request.Request(url, headers=_UA), timeout=timeout) as r:
             raw = r.read(1_000_000)
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise StudioError("Update manifest not found; checking GitHub releases instead", str(e),
+                              "E_MANIFEST_NOT_FOUND")
+        raise StudioError("Could not reach GitHub", str(e), "E_CHECK")
     except (urllib.error.URLError, OSError) as e:
         raise StudioError("Could not reach GitHub", str(e), "E_CHECK")
     return parse_manifest(raw, require_https)
+
+
+def parse_release(raw):
+    try:
+        release = json.loads(raw)
+        if not isinstance(release, dict):
+            raise ValueError("not an object")
+    except ValueError as e:
+        raise StudioError("GitHub release information is not valid JSON", str(e), "E_RELEASE")
+
+    version = str(release.get("tag_name", ""))
+    if parse_version(version) is None:
+        raise StudioError("GitHub release has an invalid version tag", version, "E_RELEASE")
+
+    date = str(release.get("published_at", ""))[:10]
+    notes = [line.strip() for line in str(release.get("body", "")).splitlines() if line.strip()][:8]
+    if not notes:
+        notes = ["GitHub release"]
+
+    if compare(version, APP_VERSION) != 1:
+        return UpdateInfo(version, date, 0, "", "", notes)
+
+    asset_name = f"FCGS-{version.lstrip('v')}.zip"
+    asset = next((item for item in release.get("assets", [])
+                  if isinstance(item, dict) and item.get("name") == asset_name), None)
+    digest = str(asset.get("digest", "")) if asset else ""
+    if digest.startswith("sha256:"):
+        digest = digest[len("sha256:"):]
+    digest = digest.lower()
+    url = str(asset.get("browser_download_url", "")) if asset else ""
+    if not asset or not re.fullmatch(r"[0-9a-f]{64}", digest) or not url.startswith("https://"):
+        raise StudioError("A newer GitHub release exists but has no verified update package",
+                          f"Expected {asset_name} with a SHA-256 digest", "E_RELEASE_ASSET")
+    return UpdateInfo(version, date, int(asset.get("size") or 0), url, digest, notes)
+
+
+def fetch_latest_release(settings, timeout=20):
+    url = settings.latest_release_url()
+    if not url:
+        raise StudioError("Invalid GitHub repository URL", settings.github_repo, "E_REPO")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=_UA), timeout=timeout) as r:
+            raw = r.read(1_000_000)
+    except (urllib.error.URLError, OSError) as e:
+        raise StudioError("Could not check GitHub releases", str(e), "E_CHECK")
+    return parse_release(raw)
 
 
 def check(settings):
     url = settings.update_url()
     if not url:
         raise StudioError("Set the GitHub repository URL in Settings first", code="E_REPO")
-    return fetch_manifest(url)
+    try:
+        return fetch_manifest(url)
+    except StudioError as e:
+        if e.code != "E_MANIFEST_NOT_FOUND":
+            raise
+        return fetch_latest_release(settings)
 
 
 # ---- step 4 ----

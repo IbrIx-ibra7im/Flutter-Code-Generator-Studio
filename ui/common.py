@@ -89,6 +89,8 @@ def stylesheet(dark):
     QPushButton#primary {{ color: white; border: none; font-weight: bold; padding: 10px 18px;
             background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #2563eb, stop:1 #10b981); }}
     QPushButton#primary:disabled {{ background: {border}; color: {sub}; }}
+    QPushButton#success {{ color: white; border: none; font-weight: bold; padding: 10px 18px;
+            background: #10b981; }}
     QPushButton#danger {{ color: #dc2626; }}
     QProgressBar {{ border: 1px solid {border}; border-radius: 8px; text-align: center; height: 18px; }}
     QProgressBar::chunk {{ border-radius: 7px; background: #2563eb; }}

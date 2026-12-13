@@ -1,4 +1,5 @@
 import hashlib, http.server, json, os, shutil, stat, sys, tempfile, threading, unittest, zipfile
+from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TMP = tempfile.mkdtemp()
 os.environ["FCGS_DATA"] = os.path.join(TMP, "data")
@@ -74,6 +75,54 @@ class Projects(unittest.TestCase):
         self.assertIn((1, "fail"), ev)
 
 class Updates(unittest.TestCase):
+    def test_default_repository_update_url(self):
+        settings = Settings()
+        self.assertEqual(settings.update_url(),
+                         "https://raw.githubusercontent.com/IbrIx-ibra7im/"
+                         "Flutter-Code-Generator-Studio/main/update.json")
+        settings.github_repo = "https://github.com/USERNAME/REPOSITORY"
+        self.assertEqual(settings.update_url(),
+                         "https://raw.githubusercontent.com/IbrIx-ibra7im/"
+                         "Flutter-Code-Generator-Studio/main/update.json")
+        settings.github_repo = "https://github.com/IbrIx-ibra7im/Flutter-Code-Generator-Studio.git"
+        self.assertEqual(settings.update_url(),
+                         "https://raw.githubusercontent.com/IbrIx-ibra7im/"
+                         "Flutter-Code-Generator-Studio/main/update.json")
+        self.assertEqual(settings.latest_release_url(),
+                         "https://api.github.com/repos/IbrIx-ibra7im/"
+                         "Flutter-Code-Generator-Studio/releases/latest")
+
+    def test_release_fallback_when_manifest_missing(self):
+        release = updater.UpdateInfo("1.0.0", "2026-12-13", 0, "", "", [])
+        missing_manifest = StudioError("not found", code="E_MANIFEST_NOT_FOUND")
+        with mock.patch.object(updater, "fetch_manifest", side_effect=missing_manifest), \
+                mock.patch.object(updater, "fetch_latest_release", return_value=release) as fetch_release:
+            self.assertIs(updater.check(Settings()), release)
+            fetch_release.assert_called_once()
+
+    def test_parse_release_without_update_asset_when_already_current(self):
+        raw = json.dumps({"tag_name": "v1.0.0", "published_at": "2026-12-13T19:00:00Z", "assets": []})
+        info = updater.parse_release(raw)
+        self.assertFalse(info.available)
+        self.assertEqual(info.version, "v1.0.0")
+
+    def test_parse_new_release_asset_with_sha256(self):
+        digest = "a" * 64
+        raw = json.dumps({
+            "tag_name": "v1.1.0",
+            "published_at": "2026-12-13T19:00:00Z",
+            "assets": [{
+                "name": "FCGS-1.1.0.zip",
+                "digest": "sha256:" + digest,
+                "browser_download_url": "https://github.com/example/release.zip",
+                "size": 42,
+            }],
+        })
+        info = updater.parse_release(raw)
+        self.assertTrue(info.available)
+        self.assertEqual(info.sha256, digest)
+        self.assertEqual(info.size, 42)
+
     @classmethod
     def setUpClass(cls):
         cls.web = os.path.join(TMP, "web"); os.makedirs(cls.web)

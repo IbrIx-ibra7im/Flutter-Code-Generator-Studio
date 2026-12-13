@@ -31,8 +31,10 @@ build.bat               بناء exe بـ PyInstaller
 2. `python tools\make_release.py 1.1.0 USERNAME/REPOSITORY "قوالب جديدة" "إصلاحات"`
    ينشئ `release\FCGS-1.1.0.zip` (الـ exe في جذر الـ zip) و`release\update.json` فيه البصمة.
 3. أنشئ Release في GitHub بوسم `v1.1.0` وارفع الـ zip.
-4. ضع `release\update.json` في جذر المستودع (فرع `main`).
-5. في الإعدادات ضع رابط المستودع `https://github.com/USER/REPO`.
+4. ضع `release\update.json` في جذر المستودع (فرع `main`). عند غيابه، يفحص البرنامج أحدث إصدار منشور
+   في GitHub بدلاً من إظهار خطأ 404.
+5. ارفع مع الإصدار ملف `FCGS-<version>.zip` ليتمكن البرنامج من تنزيل التحديث والتحقق من بصمة SHA-256.
+6. رابط المستودع الافتراضي مضمّن في الإعدادات: `https://github.com/IbrIx-ibra7im/Flutter-Code-Generator-Studio`.
 
 مسار التحديث: قراءة update.json ← مقارنة الإصدارات ← تنزيل مع النسبة والسرعة ← التحقق من SHA-256
 (يُحذف الملف عند عدم التطابق) ← نسخة احتياطية ← تثبيت عند إعادة التشغيل (سكربت bat) ← استعادة

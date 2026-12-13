@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass, fields
 
 from . import paths
 
+DEFAULT_GITHUB_REPO = "https://github.com/IbrIx-ibra7im/Flutter-Code-Generator-Studio"
+
 
 @dataclass
 class Settings:
@@ -13,7 +15,7 @@ class Settings:
     dart_sdk: str = ""
     vscode: str = ""
     android_studio: str = ""
-    github_repo: str = "https://github.com/USERNAME/REPOSITORY"
+    github_repo: str = DEFAULT_GITHUB_REPO
     projects_dir: str = ""
     language: str = "ar"
     theme: str = "light"
@@ -51,11 +53,28 @@ class Settings:
 
     def update_url(self):
         """https://github.com/USER/REPO -> raw update.json URL (branch main)."""
-        m = re.search(r"github\.com/([^/]+)/([^/\s]+)", self.github_repo)
+        repository = self.github_repository()
+        if not repository:
+            return None
+        owner, repo = repository
+        return f"https://raw.githubusercontent.com/{owner}/{repo}/main/update.json"
+
+    def latest_release_url(self):
+        repository = self.github_repository()
+        if not repository:
+            return None
+        owner, repo = repository
+        return f"https://api.github.com/repos/{owner}/{repo}/releases/latest"
+
+    def github_repository(self):
+        repo_url = self.github_repo
+        m = re.search(r"github\.com/([^/]+)/([^/\s]+)", repo_url)
         if not m or m.group(1) == "USERNAME":
+            m = re.search(r"github\.com/([^/]+)/([^/\s]+)", DEFAULT_GITHUB_REPO)
+        if not m:
             return None
         repo = re.sub(r"\.git$", "", m.group(2))
-        return f"https://raw.githubusercontent.com/{m.group(1)}/{repo}/main/update.json"
+        return m.group(1), repo
 
     def check(self):
         """The green check marks on the settings page."""
