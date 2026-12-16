@@ -1,18 +1,20 @@
+from dataclasses import replace
 import os
 import threading
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
-                               QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QAbstractItemView)
-from PySide6.QtGui import QDesktopServices
+                               QSpinBox, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+                               QAbstractItemView)
+from PySide6.QtGui import QDesktopServices, QPixmap
 
-from core import generator, project_manager as pm, updater
+from core import generator, paths, project_manager as pm, template_engine, updater, widget_library
 from core.errors import StudioError
 from core.sdk_runner import SdkRunner
 from core.settings import Settings
-from .common import Panel, Worker, fmt_bytes, fmt_seconds, page_header, show_error
+from .common import Panel, Worker, fmt_bytes, fmt_seconds, page_header, show_error, svg_icon
 
 ICON = {"pending": "○", "run": "⏳", "ok": "✔", "fail": "✘", "skip": "–"}
 
@@ -52,22 +54,46 @@ class HomePage(Page):
 
         stats = QHBoxLayout()
         sdk_ok = c.settings.flutter_ok()
+        lic_txt = (
+            f"{c.license.plan} ({'∞' if c.license.days_remaining is None else c.license.days_remaining}d)"
+            if c.license.valid else c.license.reason
+        )
         for value, label in ((str(len(c.projects)), c.t("projects")),
-                             (str(len(generator.REGISTRY)), c.t("templates")),
-                             (c.t("connected") if sdk_ok else c.t("not_set"), "Flutter SDK")):
+                             (str(len(widget_library.all_widgets())), c.t("nav_widgets")),
+                             (str(len(template_engine.PROJECT_TEMPLATES)), c.t("templates")),
+                             (c.t("connected") if sdk_ok else c.t("not_set"), "Flutter SDK"),
+                             (lic_txt, c.t("nav_licensing"))):
             p = Panel()
             v = QLabel(value); v.setObjectName("big")
             p.box.addWidget(v); p.box.addWidget(QLabel(label))
             stats.addWidget(p)
         self.root.addLayout(stats)
 
+        # ---- 3 Main Feature Cards (Android Runner, APK Builder, About Program) ----
+        self.root.addWidget(QLabel(f"<b>{c.t('home_main_tools')}</b>"))
+        main_tools = QHBoxLayout()
+        for nav_key, title_key, sub_key, icon_name, icon_color in (
+            ("nav_android_runner", "run_android_btn", "run_android_sub", "android", "#10b981"),
+            ("nav_apk_builder", "build_apk_btn", "build_apk_sub", "apk", "#2563eb"),
+            ("nav_about", "about_program_btn", "about_program_sub", "about", "#7c3aed"),
+        ):
+            btn = QPushButton(f"{c.t(title_key)}\n{c.t(sub_key)}")
+            btn.setObjectName("home_card")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setIcon(svg_icon(icon_name, icon_color, 34))
+            btn.setIconSize(QSize(34, 34))
+            btn.setMinimumHeight(82)
+            btn.clicked.connect(lambda _=False, k=nav_key: c.window.go_to_key(k))
+            main_tools.addWidget(btn, 1)
+        self.root.addLayout(main_tools)
+
         q = QHBoxLayout()
-        for key, idx, primary in (("nav_new", 1, True), ("nav_generator", 2, False),
-                                  ("nav_projects", 4, False), ("nav_library", 3, False)):
+        for key, primary in (("nav_visual_builder", True), ("nav_new", False), ("nav_generator", False),
+                             ("nav_ai", False), ("nav_templates", False), ("nav_projects", False)):
             b = QPushButton(c.t(key))
             if primary:
                 b.setObjectName("primary")
-            b.clicked.connect(lambda _=False, i=idx: c.window.go(i))
+            b.clicked.connect(lambda _=False, k=key: c.window.go_to_key(k))
             q.addWidget(b)
         q.addStretch()
         self.root.addWidget(QLabel(c.t("quick_actions")))
@@ -92,7 +118,7 @@ class HomePage(Page):
             row = QHBoxLayout()
             row.addWidget(QLabel("⟳  " + c.t("update_available", v=c.update.version)), 1)
             btn = QPushButton(c.t("update_now")); btn.setObjectName("primary")
-            btn.clicked.connect(lambda: c.window.go(5))
+            btn.clicked.connect(lambda: c.window.go_to_key("nav_updates"))
             row.addWidget(btn)
             b.box.addLayout(row)
             self.root.addWidget(b)
@@ -415,7 +441,8 @@ class ProjectsPage(Page):
 
 # ------------------------------------------------------------------ settings
 class SettingsPage(Page):
-    ROWS = [("flutter_sdk", "flutter_sdk", "dir"), ("dart_sdk", "dart_sdk", "dir"), ("vscode", "vscode", "file"),
+    ROWS = [("flutter_sdk", "flutter_sdk", "dir"), ("dart_sdk", "dart_sdk", "dir"),
+            ("android_sdk", "android_sdk", "dir"), ("vscode", "vscode", "file"),
             ("android_studio", "android_studio", "file"), ("github_repo", "github_repo", None),
             ("projects_dir", "projects_dir", "dir")]
 
@@ -442,6 +469,17 @@ class SettingsPage(Page):
         self.theme.setCurrentIndex(self.theme.findData(s.theme))
         for label, w in ((c.t("language"), self.lang), (c.t("theme"), self.theme)):
             row = QHBoxLayout(); row.addWidget(QLabel(label)); row.addWidget(w, 1); p.box.addLayout(row)
+
+        self.ai_prov = QComboBox(); self.ai_prov.addItem("Local Intelligent Planner (Offline)", "local")
+        self.ai_prov.addItem("OpenAI Compatible API", "openai")
+        idx_ai = self.ai_prov.findData(s.ai_provider)
+        if idx_ai >= 0:
+            self.ai_prov.setCurrentIndex(idx_ai)
+        self.ai_key = QLineEdit(s.ai_api_key); self.ai_key.setEchoMode(QLineEdit.Password); self.ai_key.setLayoutDirection(Qt.LeftToRight)
+        self.ai_model = QLineEdit(s.ai_model); self.ai_model.setLayoutDirection(Qt.LeftToRight)
+        for label, w in ((c.t("ai_provider"), self.ai_prov), (c.t("ai_api_key"), self.ai_key), (c.t("ai_model"), self.ai_model)):
+            row = QHBoxLayout(); row.addWidget(QLabel(label)); row.addWidget(w, 1); p.box.addLayout(row)
+
         self.save_button = QPushButton(c.t("save_settings"))
         self.save_button.setObjectName("primary")
         self.save_button.clicked.connect(self.save)
@@ -461,9 +499,17 @@ class SettingsPage(Page):
             self.edits[field].setText(os.path.normpath(v))
 
     def collect(self):
-        s = Settings(**{f: e.text().strip() for f, e in self.edits.items()})
-        s.auto_update = self.auto.isChecked(); s.language = self.lang.currentData(); s.theme = self.theme.currentData()
-        return s
+        vals = {f: e.text().strip() for f, e in self.edits.items()}
+        return replace(
+            self.ctx.settings,
+            **vals,
+            auto_update=self.auto.isChecked(),
+            language=self.lang.currentData(),
+            theme=self.theme.currentData(),
+            ai_provider=self.ai_prov.currentData(),
+            ai_api_key=self.ai_key.text().strip(),
+            ai_model=self.ai_model.text().strip() or "gpt-4o-mini",
+        )
 
     def update_checks(self):
         ok = self.collect().check()
@@ -480,7 +526,7 @@ class SettingsPage(Page):
             return
         if changed:
             self.ctx.window.rebuild()
-            self.ctx.window.pages[6].show_saved_feedback()
+            self.ctx.window.show_settings_saved()
         else:
             self.ctx.window.projects_changed()
             self.show_saved_feedback()
@@ -501,20 +547,35 @@ class SettingsPage(Page):
         self.save_button.style().polish(self.save_button)
 
 
-# ------------------------------------------------------------------ updates
+# ------------------------------------------------------------------ updates + forced update
 class UpdatesPage(Page):
     def refresh(self):
         c = self.ctx
+        s = c.settings
         _clear(self.root)
         page_header(self.root, c.t("updates"), c.t("updates_sub"))
+
+        tabs = QTabWidget()
+        self.root.addWidget(tabs, 1)
+
+        # ---- Tab 1: GitHub Auto Update (Page 11) ----
+        t1 = QWidget()
+        t1_l = QHBoxLayout(t1)
+
+        left = QVBoxLayout()
         p = Panel()
         row = QHBoxLayout()
         row.addWidget(QLabel(f"{c.t('current_version')}: <b>{updater.APP_VERSION}</b>"), 1)
-        self.check_btn = QPushButton(c.t("check_now")); self.check_btn.clicked.connect(self.check)
+        self.check_btn = QPushButton(c.t("check_now"))
+        self.check_btn.setObjectName("primary")
+        self.check_btn.clicked.connect(self.check)
         row.addWidget(self.check_btn)
         p.box.addLayout(row)
-        self.root.addWidget(p)
-        self.status = QLabel(); self.status.setWordWrap(True); self.root.addWidget(self.status)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        p.box.addWidget(self.status)
+        left.addWidget(p)
+
         info = c.update
         if info and info.available:
             d = Panel()
@@ -522,20 +583,134 @@ class UpdatesPage(Page):
             d.box.addWidget(big)
             d.box.addWidget(QLabel(f"{c.t('update_size')}: {fmt_bytes(info.size) if info.size else '?'}"))
             d.box.addWidget(QLabel(f"{c.t('release_date')}: {info.date}"))
-            d.box.addWidget(QLabel("SHA-256: " + info.sha256[:16] + "…"))
+            d.box.addWidget(QLabel("SHA-256: " + info.sha256[:16] + "… ✔"))
             d.box.addWidget(QLabel(c.t("whats_new")))
             for n in info.notes:
                 d.box.addWidget(QLabel("•  " + n))
             note = QLabel(c.t("backup_note")); note.setObjectName("muted"); d.box.addWidget(note)
             go = QPushButton(c.t("update_now")); go.setObjectName("primary"); go.clicked.connect(self.open_dialog)
             d.box.addWidget(go)
-            self.root.addWidget(d)
+            left.addWidget(d)
         elif info:
             self.status.setText("✔ " + c.t("up_to_date"))
-        self.root.addStretch()
+
+        cfg_p = Panel()
+        cfg_p.box.addWidget(QLabel("<b>إعدادات التحديث</b>" if c.rtl else "<b>Update Settings</b>"))
+        self.repo_ed = QLineEdit(s.github_repo); self.repo_ed.setLayoutDirection(Qt.LeftToRight)
+        self.chan_cb = QComboBox(); self.chan_cb.addItems(["stable", "beta"])
+        self.chan_cb.setCurrentText(s.update_channel)
+        cfg_p.box.addWidget(QLabel(c.t("github_repo")))
+        cfg_p.box.addWidget(self.repo_ed)
+        cfg_p.box.addWidget(QLabel("القناة" if c.rtl else "Channel"))
+        cfg_p.box.addWidget(self.chan_cb)
+        b_open_bak = QPushButton("فتح مجلد النسخ الاحتياطية" if c.rtl else "Open Backups Folder")
+        b_open_bak.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(paths.sub("backups"))))
+        cfg_p.box.addWidget(b_open_bak)
+        left.addWidget(cfg_p)
+        left.addStretch()
+        t1_l.addLayout(left, 2)
+
+        right = QVBoxLayout()
+        pipe_p = Panel()
+        pipe_p.box.addWidget(QLabel("<b>مسار التحديث الآمن</b>" if c.rtl else "<b>Safe Update Pipeline</b>"))
+        for step_lbl in (
+            "1. قراءة update.json من GitHub Releases" if c.rtl else "1. Read update.json from GitHub Releases",
+            "2. مقارنة الإصدار الحالي بالجديد" if c.rtl else "2. Compare current vs latest version",
+            "3. تنزيل التحديث مع النسبة والسرعة" if c.rtl else "3. Download update with speed & progress",
+            "4. التحقق من SHA-256" if c.rtl else "4. Verify SHA-256 digest",
+            "5. نسخة احتياطية في backups/" if c.rtl else "5. Backup current version to backups/",
+            "6. التثبيت عند إعادة التشغيل" if c.rtl else "6. Install on restart",
+            "7. استعادة تلقائية عند الفشل" if c.rtl else "7. Automatic rollback on failure",
+        ):
+            pipe_p.box.addWidget(QLabel("✔  " + step_lbl))
+        right.addWidget(pipe_p)
+
+        hist_p = Panel()
+        hist_p.box.addWidget(QLabel("<b>سجل التحديثات</b>" if c.rtl else "<b>Update History</b>"))
+        hist = updater.history_load()
+        htbl = QTableWidget(len(hist), 3)
+        htbl.setHorizontalHeaderLabels(["الإصدار", "الحالة", "التاريخ"] if c.rtl else ["Version", "Status", "Date"])
+        htbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        for r, h in enumerate(hist):
+            htbl.setItem(r, 0, QTableWidgetItem(str(h.get("version", ""))))
+            htbl.setItem(r, 1, QTableWidgetItem(str(h.get("status", ""))))
+            htbl.setItem(r, 2, QTableWidgetItem(str(h.get("date", ""))))
+        hist_p.box.addWidget(htbl)
+        right.addWidget(hist_p, 1)
+        t1_l.addLayout(right, 3)
+        tabs.addTab(t1, "التحديث التلقائي" if c.rtl else "GitHub Auto Update")
+
+        # ---- Tab 2: Forced Update Policy (Page 17) ----
+        t2 = QWidget()
+        t2_l = QHBoxLayout(t2)
+        pol_p = Panel()
+        pol_p.box.addWidget(QLabel("<b>إعدادات التحديث الإجباري (Update Policy)</b>" if c.rtl else "<b>Forced Update Policy</b>"))
+        self.fu_en = QCheckBox("تفعيل التحديث الإجباري" if c.rtl else "Enable Forced Update")
+        self.fu_blk = QCheckBox("منع الدخول للبرنامج قبل التحديث" if c.rtl else "Block app access before updating")
+        self.fu_grc = QCheckBox("السماح بمهلة سماح (Grace) أثناء عدم وجود اتصال" if c.rtl else "Allow offline Grace Period")
+        self.fu_chk = QCheckBox("فحص التحديث عند كل تشغيل للبرنامج" if c.rtl else "Check update on every startup")
+        self.fu_en.setChecked(s.forced_update_enabled)
+        self.fu_blk.setChecked(s.forced_update_block)
+        self.fu_grc.setChecked(s.forced_update_grace_offline)
+        self.fu_chk.setChecked(s.forced_update_check_startup)
+        for cb in (self.fu_en, self.fu_blk, self.fu_grc, self.fu_chk):
+            pol_p.box.addWidget(cb)
+
+        self.fu_min = QLineEdit(s.min_required_version); self.fu_min.setLayoutDirection(Qt.LeftToRight)
+        self.fu_days = QSpinBox(); self.fu_days.setRange(0, 30); self.fu_days.setValue(s.grace_period_days)
+        pol_p.box.addWidget(QLabel("الحد الأدنى لرقم الإصدار المسموح بالعمل به (min_required_version)" if c.rtl else "Minimum Required Version"))
+        pol_p.box.addWidget(self.fu_min)
+        pol_p.box.addWidget(QLabel("مدة مهلة السماح بدون اتصال (أيام)" if c.rtl else "Offline Grace Period (days)"))
+        pol_p.box.addWidget(self.fu_days)
+
+        fbtns = QHBoxLayout()
+        b_fsave = QPushButton(c.t("save"))
+        b_fsave.setObjectName("primary")
+        b_fsave.clicked.connect(self.save_forced_policy)
+        b_fprev = QPushButton("معاينة شاشة القفل الإجبارية" if c.rtl else "Preview Forced Update Lock")
+        b_fprev.clicked.connect(self.preview_forced_dialog)
+        fbtns.addWidget(b_fsave)
+        fbtns.addWidget(b_fprev)
+        pol_p.box.addLayout(fbtns)
+        pol_p.box.addStretch()
+        t2_l.addWidget(pol_p, 3)
+
+        flow_p = Panel()
+        flow_p.box.addWidget(QLabel("<b>مخطط التنفيذ (Enforcement Flow)</b>" if c.rtl else "<b>Enforcement Flow</b>"))
+        flow_p.box.addWidget(QLabel(
+            "بدء التشغيل App Start ← قراءة update.json ← هل current < min_required ؟\n"
+            "✔ نعم ← تفعيل الواجهة وإجبار التنزيل (زر «لاحقاً» معطّل)\n"
+            "• بدون اتصال: يعمل البرنامج خلال مهلة السماح (أيام) فقط ثم يتوقف"
+            if c.rtl else
+            "App Start -> Read update.json -> Is current < min_required?\n"
+            "✔ Yes -> Lock app & enforce download ('Later' button disabled)\n"
+            "• Offline: Allows configured grace period days, then blocks."
+        ))
+        flow_p.box.addStretch()
+        t2_l.addWidget(flow_p, 2)
+        tabs.addTab(t2, "التحديث الإجباري" if c.rtl else "Forced Update")
+
+    def save_forced_policy(self):
+        s = self.ctx.settings
+        s.github_repo = self.repo_ed.text().strip() or s.github_repo
+        s.update_channel = self.chan_cb.currentText()
+        s.forced_update_enabled = self.fu_en.isChecked()
+        s.forced_update_block = self.fu_blk.isChecked()
+        s.forced_update_grace_offline = self.fu_grc.isChecked()
+        s.forced_update_check_startup = self.fu_chk.isChecked()
+        s.min_required_version = self.fu_min.text().strip() or updater.APP_VERSION
+        s.grace_period_days = self.fu_days.value()
+        s.save()
+        QMessageBox.information(self, self.ctx.t("save"), self.ctx.t("saved"))
+
+    def preview_forced_dialog(self):
+        req = self.fu_min.text().strip() or "2.1.0"
+        ForcedUpdateDialog(self.ctx, req, self.ctx.update, self).exec()
 
     def check(self):
         c = self.ctx
+        c.settings.github_repo = self.repo_ed.text().strip() or c.settings.github_repo
+        c.settings.save()
         self.check_btn.setEnabled(False); self.status.setText("…")
         w = Worker(lambda emit: updater.check(c.settings))
         c.start(w, on_done=self.on_checked, on_fail=self.on_check_fail)
@@ -550,6 +725,43 @@ class UpdatesPage(Page):
 
     def open_dialog(self):
         UpdateDialog(self.ctx, self.ctx.update, self).exec()
+
+
+class ForcedUpdateDialog(QDialog):
+    def __init__(self, ctx, required_ver: str, info=None, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        self.info = info
+        self.setWindowTitle("يجب تحديث البرنامج للمتابعة" if ctx.rtl else "Update Required to Continue")
+        self.setMinimumWidth(420)
+        lay = QVBoxLayout(self)
+        title = QLabel("يجب تحديث البرنامج للمتابعة" if ctx.rtl else "Update Required to Continue")
+        title.setObjectName("h1")
+        title.setAlignment(Qt.AlignCenter)
+        sub = QLabel(
+            f"الإصدار الحالي: {updater.APP_VERSION}  |  الإصدار المطلوب: {required_ver}\n"
+            "هذا الإصدار لم يعد مدعوماً، الرجاء تنزيل أحدث إصدار للاستمرار."
+            if ctx.rtl else
+            f"Current: {updater.APP_VERSION}  |  Required: {required_ver}\n"
+            "This version is no longer supported. Please update to continue."
+        )
+        sub.setAlignment(Qt.AlignCenter)
+        sub.setWordWrap(True)
+        lay.addWidget(title)
+        lay.addWidget(sub)
+        go = QPushButton("⬇ " + ctx.t("update_now"))
+        go.setObjectName("success")
+        go.clicked.connect(self._do_update)
+        later = QPushButton("لاحقاً (معطّل)" if ctx.rtl else "Later (Disabled)")
+        later.setEnabled(False)
+        lay.addWidget(go)
+        lay.addWidget(later)
+
+    def _do_update(self):
+        if self.info and self.info.available:
+            UpdateDialog(self.ctx, self.info, self).exec()
+        else:
+            self.accept()
 
 
 class UpdateDialog(QDialog):
@@ -618,23 +830,67 @@ class UpdateDialog(QDialog):
 
 # ------------------------------------------------------------------ about
 class AboutPage(Page):
+    WHATSAPP_URL = "https://wa.me/24906840981"
+
     def __init__(self, ctx):
         super().__init__(ctx)
         page_header(self.root, ctx.t("about"), ctx.t("about_text"))
-        p = Panel(); p.box.addWidget(QLabel("Flutter Code Generator Studio"))
-        p.box.addWidget(QLabel(f"v{updater.APP_VERSION}"))
+
+        # Program Header Card
+        hero = Panel()
+        hrow = QHBoxLayout()
+        icon_lbl = QLabel()
+        icon_lbl.setFixedSize(64, 64)
+        icon_lbl.setAlignment(Qt.AlignCenter)
+        png_p = paths.resource("assets", "app_icon.png")
+        ico_p = paths.resource("assets", "app_icon.ico")
+        pix = QPixmap(png_p if os.path.isfile(png_p) else ico_p)
+        if not pix.isNull():
+            icon_lbl.setPixmap(pix.scaled(64, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        title_col = QVBoxLayout()
+        name_lbl = QLabel("<b>Flutter Code Generator Studio</b>")
+        name_lbl.setObjectName("h1")
+        ver_lbl = QLabel(f"{ctx.t('current_version')}: <b>v{updater.APP_VERSION}</b>")
+        ver_lbl.setObjectName("badge_ok")
+        dev_lbl = QLabel(f"<b>{ctx.t('about_designer_label')}:</b> {ctx.t('about_designer_name')}")
+        title_col.addWidget(name_lbl)
+        title_col.addWidget(ver_lbl)
+        title_col.addWidget(dev_lbl)
+        hrow.addWidget(icon_lbl)
+        hrow.addLayout(title_col, 1)
+        hero.box.addLayout(hrow)
+        self.root.addWidget(hero)
+
+        # Overview Card
+        desc_p = Panel()
+        desc_p.box.addWidget(QLabel(f"<b>{ctx.t('about_overview_label')}</b>"))
+        overview = QLabel(ctx.t("about_overview_body"))
+        overview.setWordWrap(True)
+        overview.setStyleSheet("line-height: 1.6;")
+        desc_p.box.addWidget(overview)
+
         actions = QHBoxLayout()
+        self.whatsapp_btn = QPushButton("  " + ctx.t("contact_developer"))
+        self.whatsapp_btn.setObjectName("whatsapp_btn")
+        self.whatsapp_btn.setCursor(Qt.PointingHandCursor)
+        self.whatsapp_btn.setIcon(svg_icon("whatsapp", size=22))
+        self.whatsapp_btn.setIconSize(QSize(22, 22))
+        self.whatsapp_btn.clicked.connect(self.open_whatsapp)
+
         developer = QPushButton(ctx.t("developer"))
+        developer.setIcon(svg_icon("about", "#2563eb", 18))
         developer.clicked.connect(self.show_developer_info)
-        whatsapp = QPushButton(ctx.t("whatsapp"))
-        whatsapp.clicked.connect(
-            lambda: QDesktopServices.openUrl(QUrl("https://wa.me/249906840981"))
-        )
+
+        actions.addWidget(self.whatsapp_btn)
         actions.addWidget(developer)
-        actions.addWidget(whatsapp)
-        p.box.addLayout(actions)
-        self.root.addWidget(p)
+        actions.addStretch()
+        desc_p.box.addSpacing(8)
+        desc_p.box.addLayout(actions)
+        self.root.addWidget(desc_p)
         self.root.addStretch()
+
+    def open_whatsapp(self):
+        QDesktopServices.openUrl(QUrl(self.WHATSAPP_URL))
 
     def show_developer_info(self):
         dialog = QDialog(self)

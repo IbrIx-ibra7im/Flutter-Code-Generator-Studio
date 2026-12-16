@@ -8,13 +8,37 @@ from core import generator, project_manager as pm, updater
 from core.errors import StudioError
 from core.settings import Settings
 
-FAKE_FLUTTER = """#!/bin/bash
+FAKE_FLUTTER_SH = """#!/bin/bash
 case "$1" in
   create) for a in "$@"; do last="$a"; done; mkdir -p "$last/lib"; echo "name: x" > "$last/pubspec.yaml"; echo "Creating project";;
   pub) echo "pub $2 ok";;
   analyze) echo "No issues found!";;
 esac
 exit 0
+"""
+
+FAKE_FLUTTER_BAT = """@echo off
+if "%1"=="create" (
+  :loop
+  if "%~1"=="" goto done
+  set "LAST=%~1"
+  shift
+  goto loop
+  :done
+  mkdir "%LAST%\\lib" 2>nul
+  echo name: x>"%LAST%\\pubspec.yaml"
+  echo Creating project
+  exit /b 0
+)
+if "%1"=="pub" (
+  echo pub %2 ok
+  exit /b 0
+)
+if "%1"=="analyze" (
+  echo No issues found!
+  exit /b 0
+)
+exit /b 0
 """
 
 class Generator(unittest.TestCase):
@@ -51,7 +75,9 @@ class Projects(unittest.TestCase):
     def setUp(self):
         self.sdk = os.path.join(TMP, "sdk"); os.makedirs(os.path.join(self.sdk, "bin"), exist_ok=True)
         p = os.path.join(self.sdk, "bin", "flutter.bat")
-        open(p, "w").write(FAKE_FLUTTER); os.chmod(p, 0o755)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(FAKE_FLUTTER_BAT if sys.platform == "win32" else FAKE_FLUTTER_SH)
+        os.chmod(p, 0o755)
         self.s = Settings(flutter_sdk=self.sdk)
     def test_names(self):
         self.assertIsNone(pm.validate_name("my_app"))
@@ -109,10 +135,10 @@ class Updates(unittest.TestCase):
     def test_parse_new_release_asset_with_sha256(self):
         digest = "a" * 64
         raw = json.dumps({
-            "tag_name": "v1.1.0",
+            "tag_name": "v2.1.0",
             "published_at": "2026-12-13T19:00:00Z",
             "assets": [{
-                "name": "FCGS-1.1.0.zip",
+                "name": "FCGS-2.1.0.zip",
                 "digest": "sha256:" + digest,
                 "browser_download_url": "https://github.com/example/release.zip",
                 "size": 42,
@@ -136,8 +162,9 @@ class Updates(unittest.TestCase):
         cls.write_manifest(cls.digest)
     @classmethod
     def write_manifest(cls, digest):
-        json.dump({"version": "1.1.0", "date": "2026-12-12", "size": 1, "sha256": digest, "notes": ["a"],
-                   "url": f"http://127.0.0.1:{cls.port}/u.zip"}, open(os.path.join(cls.web, "update.json"), "w"))
+        with open(os.path.join(cls.web, "update.json"), "w", encoding="utf-8") as f:
+            json.dump({"version": "2.1.0", "date": "2026-12-12", "size": 1, "sha256": digest, "notes": ["a"],
+                       "url": f"http://127.0.0.1:{cls.port}/u.zip"}, f)
     def test_versions(self):
         self.assertEqual(updater.compare("1.1.0", "1.0.0"), 1); self.assertEqual(updater.compare("v1.0.0", "1.0.0"), 0)
         self.assertEqual(updater.compare("1.9.9", "1.10.0"), -1); self.assertIsNone(updater.compare("x", "1.0.0"))

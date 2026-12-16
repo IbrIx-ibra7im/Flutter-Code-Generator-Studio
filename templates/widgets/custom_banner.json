@@ -1,0 +1,14 @@
+{
+  "name": "Promo Banner",
+  "category": "display",
+  "icon": "🏷",
+  "events": ["OnTap"],
+  "default_props": {
+    "text": "Special Offer 20%",
+    "bg_color": "#2563EB",
+    "text_color": "#FFFFFF",
+    "radius": 12,
+    "visible": true
+  },
+  "dart_template": "Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Color({{bg_hex}}), borderRadius: BorderRadius.circular({{radius}})), child: Text('{{text}}', style: TextStyle(color: Color({{fg_hex}}), fontWeight: FontWeight.bold)))"
+}

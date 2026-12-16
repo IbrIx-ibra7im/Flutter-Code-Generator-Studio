@@ -15,11 +15,43 @@ class Settings:
     dart_sdk: str = ""
     vscode: str = ""
     android_studio: str = ""
+    android_sdk: str = ""
     github_repo: str = DEFAULT_GITHUB_REPO
     projects_dir: str = ""
     language: str = "ar"
     theme: str = "light"
     auto_update: bool = True
+    # ---- AI Assistant ----
+    ai_provider: str = "local"
+    ai_api_key: str = ""
+    ai_model: str = "gpt-4o-mini"
+    # ---- Updates & Forced Update ----
+    update_channel: str = "stable"
+    forced_update_enabled: bool = False
+    forced_update_block: bool = True
+    forced_update_grace_offline: bool = True
+    forced_update_check_startup: bool = True
+    min_required_version: str = "1.0.0"
+    grace_period_days: int = 3
+    # ---- GitHub ----
+    github_branch: str = "main"
+    github_cache_enabled: bool = True
+    github_read_on_startup: bool = True
+    github_sync_24h: bool = False
+    # ---- Security & Protection ----
+    anti_capture_hide_window: bool = False
+    anti_capture_hide_stream: bool = False
+    anti_capture_detect_apps: bool = False
+    anti_capture_close_on_detect: bool = False
+    anti_capture_blur_sensitive: bool = True
+    anti_debug_attach: bool = False
+    anti_debug_tools: bool = False
+    anti_tamper_hash: bool = False
+    anti_debug_periodic: bool = False
+    anti_debug_silent_msg: bool = True
+    anti_debug_reaction: str = "disable_codegen"
+    hwid_multi_id: bool = True
+    developer_admin_mode: bool = False
 
     # ---- persistence ----
     @staticmethod
@@ -82,7 +114,8 @@ class Settings:
             return bool(p) and os.path.exists(p)
         return {
             "flutter_sdk": self.flutter_ok(), "dart_sdk": exists(self.dart_sdk), "vscode": exists(self.vscode),
-            "android_studio": exists(self.android_studio), "projects_dir": exists(self.projects_dir),
+            "android_studio": exists(self.android_studio), "android_sdk": exists(self.android_sdk),
+            "projects_dir": exists(self.projects_dir),
         }
 
     def auto_detect(self):
@@ -115,3 +148,14 @@ class Settings:
             c = os.path.join(pf, "Android", "Android Studio", "bin", "studio64.exe")
             if os.path.isfile(c):
                 self.android_studio = c
+        if not self.android_sdk:
+            for c in (
+                env.get("ANDROID_HOME", ""),
+                env.get("ANDROID_SDK_ROOT", ""),
+                os.path.join(local, "Android", "Sdk"),
+                r"C:\Android\Sdk",
+                r"D:\Android\Sdk",
+            ):
+                if c and os.path.isdir(c):
+                    self.android_sdk = c
+                    break

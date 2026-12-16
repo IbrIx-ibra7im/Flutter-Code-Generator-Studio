@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from . import errors, paths
 from .errors import StudioError
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 _UA = {"User-Agent": "FlutterCodeGeneratorStudio"}
 
 
@@ -50,6 +50,7 @@ class UpdateInfo:
     url: str
     sha256: str
     notes: list = field(default_factory=list)
+    min_required_version: str = ""
 
     @property
     def available(self):
@@ -85,7 +86,7 @@ def parse_manifest(raw, require_https=True):
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise StudioError("update.json: sha256 must be 64 hex characters", code="E_MANIFEST")
     return UpdateInfo(version, str(j.get("date", "")), int(j.get("size") or 0), url, digest,
-                      [str(n) for n in j.get("notes", [])])
+                      [str(n) for n in j.get("notes", [])], str(j.get("min_required_version", "")))
 
 
 def fetch_manifest(url, require_https=True, timeout=20):
@@ -309,6 +310,63 @@ def run_pipeline(info, on_progress=None, cancel=None, on_phase=None):
     verify(zip_path, info.sha256)
     phase("backup")
     bak = backup()
+    history_record(info.version, "installing")
     phase("installing")
     install(info, zip_path, bak)
     errors.log("INFO", f"update {info.version} handed to installer script")
+
+
+# ---- update history & forced update policy ----
+def _history_file():
+    return os.path.join(paths.sub("logs"), "update_history.json")
+
+
+def history_load():
+    try:
+        with open(_history_file(), encoding="utf-8") as f:
+            items = json.load(f)
+        if isinstance(items, list):
+            return items
+    except (OSError, ValueError):
+        pass
+    return [{"version": APP_VERSION, "status": "installed", "date": datetime.date.today().isoformat()}]
+
+
+def history_record(version, status):
+    items = [i for i in history_load() if i.get("version") != version]
+    items.insert(0, {"version": version, "status": status, "date": datetime.date.today().isoformat()})
+    try:
+        with open(_history_file(), "w", encoding="utf-8") as f:
+            json.dump(items[:20], f, indent=2)
+    except OSError:
+        pass
+
+
+def evaluate_forced_update(settings, info=None, online=True):
+    """Returns (must_block: bool, required_version: str, grace_days_left: int)."""
+    if not getattr(settings, "forced_update_enabled", False):
+        return False, "", 0
+    min_ver = (getattr(info, "min_required_version", "") or getattr(settings, "min_required_version", "")).strip()
+    if not min_ver or compare(APP_VERSION, min_ver) != -1:
+        return False, min_ver, 0
+
+    grace_file = os.path.join(paths.sub("config"), "offline_grace.json")
+    if not online and getattr(settings, "forced_update_grace_offline", True):
+        max_days = max(0, int(getattr(settings, "grace_period_days", 3)))
+        now = time.time()
+        first_seen = now
+        try:
+            with open(grace_file, encoding="utf-8") as f:
+                first_seen = float(json.load(f).get("first_offline_ts", now))
+        except (OSError, ValueError):
+            try:
+                with open(grace_file, "w", encoding="utf-8") as f:
+                    json.dump({"first_offline_ts": now}, f)
+            except OSError:
+                pass
+        elapsed_days = (now - first_seen) / 86400.0
+        left = max(0, int(max_days - elapsed_days))
+        if elapsed_days < max_days:
+            return False, min_ver, left
+
+    return bool(getattr(settings, "forced_update_block", True)), min_ver, 0

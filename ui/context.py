@@ -1,6 +1,7 @@
-from core import project_manager as pm
+from core import licensing, project_manager as pm
 from core.i18n import tr
 from core.settings import Settings
+from core.studio_state import StudioState
 
 
 class Ctx:
@@ -11,6 +12,9 @@ class Ctx:
         self.settings.auto_detect()
         self.settings.save()
         self.projects = pm.load()
+        self.studio = StudioState.load()
+        self.license = licensing.ensure_trial_or_load(multi_hwid=self.settings.hwid_multi_id)
+        self.codegen_locked = False
         self.update = None          # UpdateInfo or None
         self.window = None          # set by MainWindow
         self.workers = []           # keep QThread objects alive
@@ -26,6 +30,11 @@ class Ctx:
         self.projects = pm.load()
         if self.window:
             self.window.projects_changed()
+
+    def refresh_studio(self):
+        self.studio.save()
+        if self.window:
+            self.window.studio_changed()
 
     def save_settings(self, new):
         changed = (new.language != self.settings.language) or (new.theme != self.settings.theme)
